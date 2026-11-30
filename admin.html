@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>طلبات قبضة — لوحة الإدارة</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:'Cairo',sans-serif;background:#f4f6f3;color:#1c2b22}
+  header{background:#1B4332;color:#fff;padding:18px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  header .brand{font-size:22px;font-weight:800}
+  header .brand span{color:#C9A84C}
+  header .who{font-size:13px;opacity:.9}
+  header button{background:#C9A84C;color:#1B4332;border:0;border-radius:8px;padding:8px 14px;font-family:inherit;font-weight:700;cursor:pointer}
+  main{max-width:1100px;margin:0 auto;padding:20px 16px 60px}
+  .card{background:#fff;border-radius:14px;padding:22px;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+  .center{text-align:center;max-width:520px;margin:60px auto}
+  .center h1{font-size:24px;margin:0 0 8px}
+  .center p{color:#5a6b60;margin:0 0 20px}
+  .btn{background:#C9A84C;color:#1B4332;border:0;border-radius:10px;padding:12px 22px;font-family:inherit;font-weight:800;font-size:16px;cursor:pointer}
+  .btn.ghost{background:#eef2ee;color:#1B4332}
+  .toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+  .toolbar input{flex:1;min-width:200px;padding:10px 14px;border:1px solid #d5ddd5;border-radius:10px;font-family:inherit;font-size:15px}
+  .count{font-weight:700;color:#1B4332}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{padding:10px 8px;border-bottom:1px solid #e8ede8;text-align:right;vertical-align:top}
+  th{background:#f0f4ef;color:#1B4332;white-space:nowrap}
+  td .phone{direction:ltr;unicode-bidi:embed;font-weight:700;color:#1B4332;text-decoration:none}
+  .tag{display:inline-block;background:#e7f3ea;color:#1B4332;border-radius:20px;padding:2px 10px;font-size:12px;font-weight:700}
+  .tag.req{background:#fdf3d7;color:#7a5b00}
+  .muted{color:#7a8a7e;font-size:13px}
+  .err{background:#fdecea;color:#8c1d1d;border-radius:10px;padding:12px 16px;margin-bottom:14px}
+  .okmsg{background:#e7f3ea;color:#1B4332;border-radius:10px;padding:12px 16px;margin-bottom:14px}
+  .wrap{overflow-x:auto}
+  @media(max-width:640px){th,td{font-size:13px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">قبضة <span>QABDA</span> — طلبات العملاء</div>
+  <div style="display:flex;gap:10px;align-items:center">
+    <span class="who" id="who"></span>
+    <button id="signout" style="display:none" onclick="signOut()">تسجيل الخروج</button>
+  </div>
+</header>
+<main>
+  <div id="login" class="card center" style="display:none">
+    <h1>لوحة طلبات قبضة</h1>
+    <p>الصفحة دي للإدارة بس. سجّل دخولك بحساب جوجل بتاعك عشان تشوف الطلبات.</p>
+    <button class="btn" onclick="signIn()">الدخول بحساب جوجل</button>
+    <p class="muted" id="login-err" style="margin-top:14px"></p>
+  </div>
+
+  <div id="app" style="display:none">
+    <div id="msg"></div>
+    <div class="toolbar">
+      <input id="q" type="search" placeholder="ابحث بالاسم أو رقم التليفون أو المعدة…" oninput="render()">
+      <span class="count" id="count"></span>
+      <button class="btn ghost" onclick="loadOrders()">تحديث ↻</button>
+    </div>
+    <div class="card wrap">
+      <table>
+        <thead><tr>
+          <th>التاريخ</th><th>النوع</th><th>الاسم</th><th>التليفون</th>
+          <th>المعدة</th><th>المقاس</th><th>السعر المعروض</th><th>المدة</th><th>الموقع</th><th>ملاحظات</th>
+        </tr></thead>
+        <tbody id="rows"><tr><td colspan="10" class="muted">بيحمّل الطلبات…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+<script>
+firebase.initializeApp({
+  apiKey: "<redacted>",
+  authDomain: "qabda-48d56.firebaseapp.com",
+  projectId: "qabda-48d56",
+  storageBucket: "qabda-48d56.firebasestorage.app",
+  messagingSenderId: "967349900661",
+  appId: "1:967349900661:web:5f2c6c56ee3f9b9ef4ef3c"
+});
+const auth = firebase.auth();
+const db = firebase.firestore();
+const ADMIN_EMAIL = "magdygaperarqam@gmail.com";
+const BASIS_AR = {Daily:"يوم", Monthly:"شهر", Hour:"ساعة", Trip:"نقلة", M3:"م³", Meter:"متر", Unit:"وحدة"};
+let orders = [];
+
+function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function fmtDate(ts){
+  if(!ts) return "—";
+  try{ return ts.toDate().toLocaleString("ar-EG",{timeZone:"Africa/Cairo",day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}); }
+  catch(e){ return "—"; }
+}
+function fmtPrice(o){
+  if(o.price==null) return "—";
+  return Number(o.price).toLocaleString("en-US") + " جنيه / " + (BASIS_AR[o.basis]||o.basis||"");
+}
+async function signIn(){
+  document.getElementById("login-err").textContent = "";
+  try{ await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()); }
+  catch(e){ document.getElementById("login-err").textContent = "مقدرش أسجّل الدخول: " + (e.message||e.code); }
+}
+async function signOut(){ await auth.signOut(); }
+
+auth.onAuthStateChanged(async (user)=>{
+  const login = document.getElementById("login");
+  const app = document.getElementById("app");
+  const who = document.getElementById("who");
+  const out = document.getElementById("signout");
+  if(!user){ login.style.display="block"; app.style.display="none"; who.textContent=""; out.style.display="none"; return; }
+  if(user.email !== ADMIN_EMAIL){
+    document.getElementById("msg").innerHTML = "";
+    login.style.display="block"; app.style.display="none";
+    document.getElementById("login-err").textContent = "الحساب ده (" + user.email + ") مش مسموح له يشوف الطلبات.";
+    who.textContent = user.email; out.style.display="inline-block";
+    return;
+  }
+  who.textContent = user.email; out.style.display="inline-block";
+  login.style.display="none"; app.style.display="block";
+  await loadOrders();
+});
+
+async function loadOrders(){
+  const msg = document.getElementById("msg");
+  msg.innerHTML = "";
+  document.getElementById("rows").innerHTML = '<tr><td colspan="10" class="muted">بيحمّل الطلبات…</td></tr>';
+  try{
+    const snap = await db.collection("rental_requests").orderBy("createdAt","desc").limit(300).get();
+    orders = snap.docs.map(d=>({id:d.id, ...d.data()}));
+    render();
+  }catch(e){
+    document.getElementById("rows").innerHTML = "";
+    msg.innerHTML = '<div class="err">مقدرش أجيب الطلبات: ' + esc(e.message||e.code) + '</div>';
+  }
+}
+
+function render(){
+  const q = (document.getElementById("q").value||"").trim();
+  const list = orders.filter(o=>{
+    if(!q) return true;
+    return [o.name,o.phone,o.equipment,o.ar,o.capacity,o.location,o.notes].join(" ").includes(q);
+  });
+  document.getElementById("count").textContent = list.length + " طلب";
+  const tb = document.getElementById("rows");
+  if(!list.length){ tb.innerHTML = '<tr><td colspan="10" class="muted">مفيش طلبات مطابقة.</td></tr>'; return; }
+  tb.innerHTML = list.map(o=>{
+    const type = o.type==="request" ? '<span class="tag req">معدة مش موجودة</span>' : '<span class="tag">طلب معدة</span>';
+    const eq = esc((o.ar? o.ar+" " : "") + (o.equipment||""));
+    const phone = esc(o.phone||"");
+    return "<tr>"
+      + "<td style='white-space:nowrap'>" + fmtDate(o.createdAt) + "</td>"
+      + "<td>" + type + "</td>"
+      + "<td><b>" + esc(o.name||"—") + "</b></td>"
+      + "<td>" + (phone? '<a class="phone" href="tel:'+phone+'">'+phone+"</a>" : "—") + "</td>"
+      + "<td>" + (eq||"—") + "</td>"
+      + "<td>" + esc(o.capacity||"—") + "</td>"
+      + "<td style='white-space:nowrap'>" + fmtPrice(o) + "</td>"
+      + "<td>" + esc(o.duration||"—") + "</td>"
+      + "<td>" + esc(o.location||"—") + "</td>"
+      + "<td>" + esc(o.notes||"—") + "</td>"
+      + "</tr>";
+  }).join("");
+}
+</script>
+</body>
+</html>
